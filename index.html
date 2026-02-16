@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GBP Stablecoin T-Bill Demand Model</title>
+  <meta name="description" content="Interactive model of GBP stablecoin T-bill demand across FCA and BoE regulatory phases — companion to DMO consultation response." />
+
+  <!-- React + ReactDOM (UMD) -->
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+
+  <!-- Recharts (UMD, depends on React) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.12.7/Recharts.min.js"></script>
+
+  <!-- IBM Plex Mono from Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 14px; }
+    body {
+      background: #0D1117;
+      color: #E6EDF3;
+      font-family: 'IBM Plex Mono', monospace;
+      min-height: 100vh;
+    }
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: #21262D;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #58A6FF;
+      cursor: pointer;
+      border: 2px solid #0D1117;
+      transition: background 0.15s;
+    }
+    input[type=range]::-webkit-slider-thumb:hover { background: #79B8FF; }
+    input[type=range]::-moz-range-thumb {
+      width: 14px; height: 14px; border-radius: 50%;
+      background: #58A6FF; cursor: pointer;
+      border: 2px solid #0D1117;
+    }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { padding: 6px 10px; text-align: right; white-space: nowrap; }
+    th { font-weight: 500; color: #8B949E; font-size: 11px; border-bottom: 1px solid #21262D; }
+    tr:nth-child(even) { background: rgba(255,255,255,0.025); }
+
+    /* responsive grid */
+    .main-grid { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 900px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin-bottom: 24px; }
+    @media (max-width: 800px) {
+      .kpi-grid { grid-template-columns: repeat(2,1fr); }
+    }
+    @media (max-width: 480px) {
+      .kpi-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    /* scrollable table wrapper */
+    .table-wrap { overflow-x: auto; }
+
+    /* tooltip */
+    .custom-tooltip {
+      background: #161B22;
+      border: 1px solid #21262D;
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 12px;
+      color: #E6EDF3;
+      min-width: 210px;
+      font-family: 'IBM Plex Mono', monospace;
+    }
+    .tooltip-grid { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
+
+    /* footer */
+    footer {
+      text-align: center;
+      padding: 24px;
+      color: #6E7681;
+      font-size: 11px;
+      border-top: 1px solid #21262D;
+      margin-top: 32px;
+    }
+    footer a { color: #58A6FF; text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script>
+  // ─── pull globals ──────────────────────────────────────────────────────────
+  const { useState, useMemo } = React;
+  const {
+    ComposedChart, AreaChart, LineChart,
+    Area, Bar, Line,
+    XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+    ReferenceLine, ResponsiveContainer
+  } = Recharts;
+
+  // ─── palette ───────────────────────────────────────────────────────────────
+  const C = {
+    bg:      "#0D1117",
+    surface: "#161B22",
+    border:  "#21262D",
+    a1:      "#58A6FF",   // FCA T-bills
+    a2:      "#3FB950",   // BoE T-bills
+    a3:      "#FF9500",   // Total T-bills
+    a4:      "#DA3633",   // BoE deposit
+    muted:   "#8B949E",
+    text:    "#E6EDF3",
+    dim:     "#6E7681",
+    gold:    "#E0C070",
+  };
+
+  // ─── formatters ────────────────────────────────────────────────────────────
+  const bn  = v => v >= 1000 ? `£${(v/1000).toFixed(1)}T` : `£${v.toFixed(1)}B`;
+  const pct = v => `${v.toFixed(1)}%`;
+
+  // ─── model ─────────────────────────────────────────────────────────────────
+  function buildModel(p) {
+    const rows = [];
+    let size = p.startBn;
+    let phase = "FCA";
+    let yearInBoE = 0;
+
+    for (let y = 0; y <= 60; y++) {
+      // determine phase
+      if (size >= p.plateauBn) phase = "Plateau";
+      else if (size >= p.systemicThreshold) {
+        yearInBoE++;
+        phase = yearInBoE <= p.stepupYears ? "BoE_stepup" : "BoE_steady";
+      } else {
+        phase = "FCA";
+      }
+
+      let tbillFCA=0, tbillBoE=0, boeDeposit=0, cashFCA=0;
+      if (phase === "FCA") {
+        tbillFCA  = size * (p.fcaTbillPct / 100);
+        cashFCA   = size * (p.fcaCashPct  / 100);
+      } else if (phase === "BoE_stepup") {
+        tbillBoE  = size * (p.stepupTbillPct / 100);
+        boeDeposit= size * ((100 - p.stepupTbillPct) / 100);
+      } else {
+        tbillBoE  = size * (p.boeTbillPct  / 100);
+        boeDeposit= size * (p.boeDepositPct / 100);
+      }
+      const totalTbill = tbillFCA + tbillBoE;
+
+      rows.push({
+        year: y, label: `Y${y}`,
+        size:       +size.toFixed(2),
+        phase,
+        tbillFCA:   +tbillFCA.toFixed(2),
+        tbillBoE:   +tbillBoE.toFixed(2),
+        totalTbill: +totalTbill.toFixed(2),
+        boeDeposit: +boeDeposit.toFixed(2),
+        cashFCA:    +cashFCA.toFixed(2),
+      });
+
+      // plateau stop after a few extra years
+      if (phase === "Plateau") {
+        const firstPlateau = rows.findIndex(r => r.phase === "Plateau");
+        if (y - firstPlateau >= p.plateauYears) break;
+      } else if (phase === "FCA") {
+        size = Math.min(size * (1 + p.fcaGrowthCagr/100), p.plateauBn);
+      } else {
+        size = Math.min(size * (1 + p.boeGrowthCagr/100), p.plateauBn);
+      }
+    }
+    return rows;
+  }
+
+  // ─── phase helpers ─────────────────────────────────────────────────────────
+  const PHASE_LABEL = {
+    FCA:        "FCA Non-Systemic",
+    BoE_stepup: "BoE Step-Up",
+    BoE_steady: "BoE Steady-State",
+    Plateau:    "Plateau",
+  };
+  const PHASE_COLORS = {
+    FCA:        { bg:"#1C3A5E", fg: C.a1 },
+    BoE_stepup: { bg:"#1C3A26", fg: C.a2 },
+    BoE_steady: { bg:"#2D3A1C", fg:"#B5E853" },
+    Plateau:    { bg:"#3A2A1C", fg: C.a3 },
+  };
+
+  // ─── sub-components ────────────────────────────────────────────────────────
+  function PhaseBadge({ phase }) {
+    const c = PHASE_COLORS[phase] || { bg:C.border, fg:C.muted };
+    return React.createElement("span", {
+      style:{
+        background:c.bg, color:c.fg,
+        borderRadius:4, padding:"2px 7px",
+        fontSize:10, fontWeight:700,
+        letterSpacing:"0.06em", textTransform:"uppercase",
+        display:"inline-block",
+      }
+    }, PHASE_LABEL[phase] || phase);
+  }
+
+  function Slider({ label, value, min, max, step, onChange, fmt, note }) {
+    return React.createElement("div", { style:{ marginBottom:18 } },
+      React.createElement("div", {
+        style:{ display:"flex", justifyContent:"space-between", marginBottom:4 }
+      },
+        React.createElement("span", { style:{ color:C.muted, fontSize:12 } }, label),
+        React.createElement("span", {
+          style:{ color:C.text, fontWeight:700, fontSize:13, fontFamily:"monospace" }
+        }, fmt ? fmt(value) : value)
+      ),
+      React.createElement("input", {
+        type:"range", min, max, step, value,
+        onChange: e => onChange(Number(e.target.value)),
+        style:{ width:"100%", cursor:"pointer" }
+      }),
+      note && React.createElement("div", {
+        style:{ color:C.dim, fontSize:10, marginTop:2 }
+      }, note)
+    );
+  }
+
+  function CustomTooltip({ active, payload, label }) {
+    if (!active || !payload?.length) return null;
+    const d = payload[0]?.payload;
+    if (!d) return null;
+    return React.createElement("div", { className:"custom-tooltip" },
+      React.createElement("div", { style:{ fontWeight:700, marginBottom:4 } }, `Year ${d.year}`),
+      React.createElement("div", {
+        style:{ color:C.muted, fontSize:10, textTransform:"uppercase",
+                letterSpacing:"0.05em", marginBottom:8 }
+      }, PHASE_LABEL[d.phase] || d.phase),
+      React.createElement("div", { className:"tooltip-grid" },
+        React.createElement("span", { style:{ color:C.muted } }, "Stablecoin"),
+        React.createElement("span", { style:{ fontWeight:600 } }, bn(d.size)),
+        React.createElement("span", { style:{ color:C.a3 } }, "Total T-bills"),
+        React.createElement("span", { style:{ color:C.a3, fontWeight:600 } }, bn(d.totalTbill)),
+        d.tbillFCA > 0 && React.createElement(React.Fragment, null,
+          React.createElement("span", { style:{ color:C.a1 } }, "└ FCA T-bills"),
+          React.createElement("span", { style:{ color:C.a1 } }, bn(d.tbillFCA))
+        ),
+        d.tbillBoE > 0 && React.createElement(React.Fragment, null,
+          React.createElement("span", { style:{ color:C.a2 } }, "└ BoE T-bills"),
+          React.createElement("span", { style:{ color:C.a2 } }, bn(d.tbillBoE))
+        ),
+        d.boeDeposit > 0 && React.createElement(React.Fragment, null,
+          React.createElement("span", { style:{ color:C.a4 } }, "BoE Deposit"),
+          React.createElement("span", { style:{ color:C.a4 } }, bn(d.boeDeposit))
+        ),
+        d.cashFCA > 0 && React.createElement(React.Fragment, null,
+          React.createElement("span", { style:{ color:C.muted } }, "Cash (ODDR)"),
+          React.createElement("span", { style:{ color:C.muted } }, bn(d.cashFCA))
+        ),
+      )
+    );
+  }
+
+  function Card({ children, style={}, accentColor }) {
+    return React.createElement("div", {
+      style:{
+        background:C.surface,
+        border:`1px solid ${C.border}`,
+        borderTop: accentColor ? `2px solid ${accentColor}` : `1px solid ${C.border}`,
+        borderRadius:10,
+        padding:"16px 20px",
+        ...style,
+      }
+    }, children);
+  }
+
+  function SectionLabel({ title, sub }) {
+    return React.createElement("div", { style:{ marginBottom:14 } },
+      React.createElement("div", {
+        style:{ fontSize:10, color:C.muted, textTransform:"uppercase",
+                letterSpacing:"0.1em", marginBottom: sub ? 2 : 0,
+                borderBottom:`1px solid ${C.border}`, paddingBottom:8 }
+      }, title),
+      sub && React.createElement("div", { style:{ fontSize:11, color:C.dim } }, sub)
+    );
+  }
+
+  // ─── main app ──────────────────────────────────────────────────────────────
+  function App() {
+    const [p, setP] = useState({
+      startBn:           1,
+      systemicThreshold: 100,
+      plateauBn:         500,
+      fcaGrowthCagr:     20,
+      boeGrowthCagr:     15,
+      plateauYears:      5,
+      fcaTbillPct:       80,
+      fcaCashPct:        15,
+      boeDepositPct:     40,
+      boeTbillPct:       60,
+      stepupTbillPct:    90,
+      stepupYears:       3,
+    });
+    const set = k => v => setP(prev => ({ ...prev, [k]: v }));
+
+    const data = useMemo(() => buildModel(p), [p]);
+
+    const systemicRow = data.find(r => r.phase==="BoE_stepup" || r.phase==="BoE_steady");
+    const steadyRow   = data.find(r => r.phase==="BoE_steady");
+    const plateauRow  = data.find(r => r.phase==="Plateau");
+    const peakTbill   = Math.max(...data.map(r => r.totalTbill));
+    const peakRow     = data.find(r => r.totalTbill === peakTbill);
+
+    const sysY   = systemicRow?.label;
+    const stY    = steadyRow?.label;
+    const platY  = plateauRow?.label;
+
+    // sparse table rows
+    const stride = Math.max(1, Math.floor(data.length / 14));
+    const tableRows = data.filter((_, i) => i % stride === 0 || i === data.length - 1);
+
+    const wrap = { padding:"24px", maxWidth:1400, margin:"0 auto" };
+    const h    = (txt, style={}) => React.createElement("div", { style }, txt);
+
+    return React.createElement("div", { style: wrap },
+
+      // ── header ──────────────────────────────────────────────────────────
+      React.createElement("div", { style:{ marginBottom:28 } },
+        h("DMO Consultation Response · Demand Modelling", {
+          fontSize:11, color:C.muted, letterSpacing:"0.12em",
+          textTransform:"uppercase", marginBottom:6
+        }),
+        React.createElement("h1", {
+          style:{ fontSize:24, fontWeight:700, color:C.text,
+                  margin:0, letterSpacing:"-0.02em",
+                  fontFamily:"'IBM Plex Sans', sans-serif" }
+        }, "GBP Stablecoin T-Bill Demand Model"),
+        h("Models T-bill demand across the full regulatory lifecycle: FCA non-systemic → BoE step-up → BoE steady-state → plateau. Adjust parameters to explore scenarios.", {
+          color:C.muted, fontSize:12, marginTop:8, maxWidth:640, lineHeight:1.7
+        })
+      ),
+
+      // ── KPI strip ───────────────────────────────────────────────────────
+      React.createElement("div", { className:"kpi-grid" },
+        ...[
+          { label:"Peak T-bill demand",    val:bn(peakTbill),
+            sub:`Year ${peakRow?.year} · ${(peakRow?.phase||"").replace("_"," ")}`, color:C.a3 },
+          { label:"Plateau T-bill demand", val:bn(plateauRow?.totalTbill||0),
+            sub:"Permanent structural demand",                                        color:C.a2 },
+          { label:"Years to systemic",     val:systemicRow ? `Year ${systemicRow.year}` : "—",
+            sub:`At £${p.systemicThreshold}B threshold`,                              color:C.a1 },
+          { label:"Years to plateau",      val:plateauRow  ? `Year ${plateauRow.year}`  : "—",
+            sub:`At £${p.plateauBn}B`,                                                color:C.a4 },
+        ].map((k,i) =>
+          React.createElement(Card, { key:i, accentColor:k.color },
+            h(k.label, { fontSize:10, color:C.muted, textTransform:"uppercase",
+                         letterSpacing:"0.08em", marginBottom:6 }),
+            h(k.val,   { fontSize:20, fontWeight:700, color:k.color }),
+            h(k.sub,   { fontSize:10, color:C.dim, marginTop:3 })
+          )
+        )
+      ),
+
+      // ── main grid ───────────────────────────────────────────────────────
+      React.createElement("div", { className:"main-grid" },
+
+        // controls column
+        React.createElement("div", { style:{ display:"flex", flexDirection:"column", gap:12 } },
+
+          React.createElement(Card, null,
+            React.createElement(SectionLabel, { title:"Growth Parameters" }),
+            React.createElement(Slider, { label:"Starting size",       value:p.startBn,           min:0.5, max:10,  step:0.5, onChange:set("startBn"),           fmt:v=>`£${v}B` }),
+            React.createElement(Slider, { label:"Systemic threshold",  value:p.systemicThreshold, min:10,  max:200, step:10,  onChange:set("systemicThreshold"), fmt:v=>`£${v}B`, note:"BoE regime kicks in above this" }),
+            React.createElement(Slider, { label:"Plateau size",        value:p.plateauBn,         min:100, max:1000,step:50,  onChange:set("plateauBn"),         fmt:v=>`£${v}B` }),
+            React.createElement(Slider, { label:"FCA phase CAGR",      value:p.fcaGrowthCagr,     min:5,   max:50,  step:1,   onChange:set("fcaGrowthCagr"),     fmt:v=>`${v}%` }),
+            React.createElement(Slider, { label:"BoE phase CAGR",      value:p.boeGrowthCagr,     min:5,   max:40,  step:1,   onChange:set("boeGrowthCagr"),     fmt:v=>`${v}%` }),
+          ),
+
+          React.createElement(Card, null,
+            React.createElement(SectionLabel, { title:"FCA Regime Backing" }),
+            React.createElement(Slider, { label:"T-bills %",    value:p.fcaTbillPct, min:5,  max:90, step:5, onChange:set("fcaTbillPct"), fmt:pct, note:"Core backing asset" }),
+            React.createElement(Slider, { label:"Cash (ODDR) %",value:p.fcaCashPct,  min:5,  max:30, step:1, onChange:set("fcaCashPct"),  fmt:pct, note:"Min 5% regulatory floor" }),
+          ),
+
+          React.createElement(Card, null,
+            React.createElement(SectionLabel, { title:"BoE Regime Backing" }),
+            React.createElement(Slider, { label:"Step-up T-bills %", value:p.stepupTbillPct, min:60, max:95, step:5, onChange:set("stepupTbillPct"), fmt:pct, note:"Max 95% during step-up" }),
+            React.createElement(Slider, { label:"Step-up duration",  value:p.stepupYears,    min:1,  max:5,  step:1, onChange:set("stepupYears"),    fmt:v=>`${v} yr` }),
+            React.createElement(Slider, { label:"Steady T-bills %",  value:p.boeTbillPct,    min:30, max:60, step:5, onChange:set("boeTbillPct"),    fmt:pct, note:"Max 60% at steady state" }),
+            React.createElement(Slider, { label:"BoE deposit %",     value:p.boeDepositPct,  min:40, max:60, step:5, onChange:set("boeDepositPct"),  fmt:pct, note:"Min 40% unremunerated" }),
+          ),
+
+        ), // end controls
+
+        // charts column
+        React.createElement("div", { style:{ display:"flex", flexDirection:"column", gap:16 } },
+
+          // chart 1 — T-bill demand
+          React.createElement(Card, null,
+            React.createElement(SectionLabel, {
+              title:"T-Bill Demand Over Time",
+              sub:"FCA vs BoE regime allocation to T-bills (£B)"
+            }),
+            React.createElement(ResponsiveContainer, { width:"100%", height:260 },
+              React.createElement(ComposedChart, { data, margin:{ top:4, right:8, left:0, bottom:0 } },
+                React.createElement(CartesianGrid, { stroke:C.border, strokeDasharray:"3 3" }),
+                React.createElement(XAxis, {
+                  dataKey:"label", tick:{ fill:C.muted, fontSize:10 },
+                  tickLine:false, interval: Math.floor(data.length/8)
+                }),
+                React.createElement(YAxis, {
+                  tick:{ fill:C.muted, fontSize:10 }, tickLine:false,
+                  tickFormatter: v=>`£${v}B`, width:64
+                }),
+                React.createElement(Tooltip, { content: React.createElement(CustomTooltip) }),
+                React.createElement(Legend, { wrapperStyle:{ fontSize:11, color:C.muted, paddingTop:8 } }),
+                sysY  && React.createElement(ReferenceLine, { x:sysY,  stroke:C.a1, strokeDasharray:"4 3",
+                  label:{ value:"Systemic", fill:C.a1,  fontSize:9, position:"insideTopLeft" } }),
+                stY   && React.createElement(ReferenceLine, { x:stY,   stroke:C.a2, strokeDasharray:"4 3",
+                  label:{ value:"Steady",   fill:C.a2,  fontSize:9, position:"insideTopLeft" } }),
+                platY && React.createElement(ReferenceLine, { x:platY, stroke:C.a3, strokeDasharray:"4 3",
+                  label:{ value:"Plateau",  fill:C.a3,  fontSize:9, position:"insideTopLeft" } }),
+                React.createElement(Area, { type:"monotone", dataKey:"tbillFCA", name:"FCA T-bills",
+                  stackId:"1", stroke:C.a1, fill:C.a1, fillOpacity:0.25, strokeWidth:1.5 }),
+                React.createElement(Area, { type:"monotone", dataKey:"tbillBoE", name:"BoE T-bills",
+                  stackId:"1", stroke:C.a2, fill:C.a2, fillOpacity:0.3,  strokeWidth:1.5 }),
+                React.createElement(Line, { type:"monotone", dataKey:"totalTbill", name:"Total T-bills",
+                  stroke:C.a3, strokeWidth:2.5, dot:false }),
+              )
+            )
+          ),
+
+          // chart 2 — full backing breakdown
+          React.createElement(Card, null,
+            React.createElement(SectionLabel, {
+              title:"Full Backing Pool Breakdown",
+              sub:"Stablecoin size (line) and asset allocation (stacked bars, £B)"
+            }),
+            React.createElement(ResponsiveContainer, { width:"100%", height:240 },
+              React.createElement(ComposedChart, { data, margin:{ top:4, right:8, left:0, bottom:0 } },
+                React.createElement(CartesianGrid, { stroke:C.border, strokeDasharray:"3 3" }),
+                React.createElement(XAxis, {
+                  dataKey:"label", tick:{ fill:C.muted, fontSize:10 },
+                  tickLine:false, interval: Math.floor(data.length/8)
+                }),
+                React.createElement(YAxis, {
+                  tick:{ fill:C.muted, fontSize:10 }, tickLine:false,
+                  tickFormatter: v=>`£${v}B`, width:64
+                }),
+                React.createElement(Tooltip, { content: React.createElement(CustomTooltip) }),
+                React.createElement(Legend, { wrapperStyle:{ fontSize:11, color:C.muted, paddingTop:8 } }),
+                React.createElement(Bar, { dataKey:"tbillFCA",   name:"FCA T-bills",     stackId:"a", fill:C.a1, fillOpacity:0.85 }),
+                React.createElement(Bar, { dataKey:"tbillBoE",   name:"BoE T-bills",     stackId:"a", fill:C.a2, fillOpacity:0.85 }),
+                React.createElement(Bar, { dataKey:"boeDeposit", name:"BoE Deposit",     stackId:"a", fill:C.a4, fillOpacity:0.7  }),
+                React.createElement(Bar, { dataKey:"cashFCA",    name:"FCA Cash (ODDR)", stackId:"a", fill:C.muted, fillOpacity:0.5 }),
+                React.createElement(Line, { type:"monotone", dataKey:"size", name:"Stablecoin size",
+                  stroke:C.gold, strokeWidth:2, dot:false }),
+              )
+            )
+          ),
+
+          // data table
+          React.createElement(Card, null,
+            React.createElement(SectionLabel, { title:"Key Data Points" }),
+            React.createElement("div", { className:"table-wrap" },
+              React.createElement("table", null,
+                React.createElement("thead", null,
+                  React.createElement("tr", null,
+                    ...["Year","Phase","Stablecoin","T-bills (total)","FCA T-bills","BoE T-bills","BoE Deposit","T-bill %"].map(h =>
+                      React.createElement("th", { key:h }, h)
+                    )
+                  )
+                ),
+                React.createElement("tbody", null,
+                  ...tableRows.map((r,i) =>
+                    React.createElement("tr", { key:i },
+                      React.createElement("td", { style:{ color:C.muted } }, r.year),
+                      React.createElement("td", { style:{ textAlign:"left" } },
+                        React.createElement(PhaseBadge, { phase:r.phase })
+                      ),
+                      React.createElement("td", null, bn(r.size)),
+                      React.createElement("td", { style:{ color:C.a3, fontWeight:600 } }, bn(r.totalTbill)),
+                      React.createElement("td", { style:{ color:C.a1 } }, r.tbillFCA > 0 ? bn(r.tbillFCA) : "—"),
+                      React.createElement("td", { style:{ color:C.a2 } }, r.tbillBoE > 0 ? bn(r.tbillBoE) : "—"),
+                      React.createElement("td", { style:{ color:C.a4 } }, r.boeDeposit > 0 ? bn(r.boeDeposit) : "—"),
+                      React.createElement("td", { style:{ color:C.muted } },
+                        r.size > 0 ? pct((r.totalTbill / r.size) * 100) : "—"
+                      ),
+                    )
+                  )
+                )
+              )
+            )
+          ),
+
+          // annotation
+          React.createElement(Card, {
+            style:{ borderLeft:`3px solid ${C.a3}`, background:"#1A1A0D", borderTop:`1px solid ${C.border}` }
+          },
+            React.createElement("div", { style:{ fontSize:11, color:C.muted, lineHeight:1.8 } },
+              React.createElement("strong", { style:{ color:C.a3 } }, "Reading this model: "),
+              `The step-up regime (BoE systemic recognition) creates a near-term T-bill demand spike — issuers can hold up to ${p.stepupTbillPct}% in government debt initially. Growth then slows as incremental stablecoin issuance is directed to the unremunerated BoE deposit rather than more T-bills. At plateau (£${p.plateauBn}B), T-bill demand stabilises at a constant `,
+              React.createElement("strong", { style:{ color:C.a2 } },
+                `£${(p.plateauBn * p.boeTbillPct / 100).toFixed(0)}B`
+              ),
+              " — structural, non-discretionary demand anchored in the BoE's backing asset rules. ",
+              React.createElement("br"),
+              React.createElement("br"),
+              React.createElement("strong", { style:{ color:C.a1 } }, "Key transition: "),
+              "When an issuer graduates from FCA to BoE regime, T-bill holdings fall as 40% must migrate to unremunerated BoE deposits. The step-up provision smooths this by allowing up to ",
+              React.createElement("strong", null, `${p.stepupTbillPct}%`),
+              ` in government debt for the first ${p.stepupYears} year(s) post-recognition.`
+            )
+          ),
+
+        ) // end charts column
+      ), // end main grid
+
+      // footer
+      React.createElement("footer", null,
+        React.createElement("div", { style:{ marginBottom:6 } },
+          "GBP Stablecoin T-Bill Demand Model · Companion to DMO Consultation Response (Q4), January 2026"
+        ),
+        React.createElement("div", null,
+          "Regulatory basis: ",
+          React.createElement("a", { href:"https://www.fca.org.uk/publication/consultation/cp25-14.pdf", target:"_blank" }, "FCA CP25/14"),
+          " · ",
+          React.createElement("a", { href:"https://www.fca.org.uk/publication/consultation/cp25-15.pdf", target:"_blank" }, "FCA CP25/15"),
+          " · ",
+          React.createElement("a", { href:"https://www.bankofengland.co.uk/paper/2025/cp/proposed-regulatory-regime-for-sterling-denominated-systemic-stablecoins", target:"_blank" }, "BoE CP Nov 2025"),
+          " · ",
+          React.createElement("a", { href:"https://assets.publishing.service.gov.uk/media/695b938653866d6cdff21ad1/The_UK_Treasury_bill_market_-_a_consultation_document.pdf", target:"_blank" }, "DMO Consultation Jan 2026"),
+        )
+      )
+
+    ); // end wrap
+  }
+
+  // ─── mount ─────────────────────────────────────────────────────────────────
+  const root = ReactDOM.createRoot(document.getElementById("root"));
+  root.render(React.createElement(App));
+  </script>
+</body>
+</html>
