@@ -5,550 +5,713 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GBP Stablecoin T-Bill Demand Model</title>
   <meta name="description" content="Interactive model of GBP stablecoin T-bill demand across FCA and BoE regulatory phases — companion to DMO consultation response." />
-
-  <!-- React + ReactDOM (UMD) -->
-  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
-  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-
-  <!-- Recharts (UMD, depends on React) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.12.7/Recharts.min.js"></script>
-
-  <!-- IBM Plex Mono from Google Fonts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── light mode (default) ── */
+    :root {
+      --bg:     #F6F8FA;
+      --surf:   #FFFFFF;
+      --border: #D0D7DE;
+      --a1:     #0969DA;
+      --a2:     #1A7F37;
+      --a3:     #BC4C00;
+      --a4:     #CF222E;
+      --a5:     #8250DF;
+      --gold:   #9A6700;
+      --muted:  #57606A;
+      --text:   #1F2328;
+      --dim:    #6E7781;
+      --ann-bg: #FFF8F0;
+      --ann-border: #BC4C00;
+    }
+
+    /* ── dark mode ── */
+    :root.dark {
+      --bg:     #0D1117;
+      --surf:   #161B22;
+      --border: #21262D;
+      --a1:     #58A6FF;
+      --a2:     #3FB950;
+      --a3:     #FF9500;
+      --a4:     #DA3633;
+      --a5:     #BC8CFF;
+      --gold:   #E0C070;
+      --muted:  #8B949E;
+      --text:   #E6EDF3;
+      --dim:    #6E7681;
+      --ann-bg: #1A1100;
+      --ann-border: #FF9500;
+    }
+
     html { font-size: 14px; }
     body {
-      background: #0D1117;
-      color: #E6EDF3;
+      background: var(--bg);
+      color: var(--text);
       font-family: 'IBM Plex Mono', monospace;
       min-height: 100vh;
+      padding: 24px;
+      transition: background 0.2s, color 0.2s;
     }
-    input[type=range] {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 100%;
-      height: 4px;
-      border-radius: 2px;
-      background: #21262D;
-      outline: none;
+
+    /* ── toggle button ── */
+    .theme-toggle {
+      position: fixed;
+      top: 16px; right: 20px;
+      z-index: 100;
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surf);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 6px 12px;
       cursor: pointer;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      transition: background 0.2s, border-color 0.2s, color 0.2s;
+      user-select: none;
+    }
+    .theme-toggle:hover { color: var(--text); border-color: var(--muted); }
+
+    /* pill track */
+    .toggle-track {
+      width: 32px; height: 16px;
+      background: var(--border);
+      border-radius: 8px;
+      position: relative;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    :root.dark .toggle-track { background: var(--a1); }
+
+    /* pill thumb */
+    .toggle-thumb {
+      width: 12px; height: 12px;
+      background: var(--surf);
+      border-radius: 50%;
+      position: absolute;
+      top: 2px; left: 2px;
+      transition: transform 0.2s, background 0.2s;
+      box-shadow: 0 1px 3px rgba(0,0,0,.3);
+    }
+    :root.dark .toggle-thumb { transform: translateX(16px); }
+
+    .header    { margin-bottom: 28px; }
+    .header h1 { font-family: 'IBM Plex Sans', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0; }
+    .header .sub  { color: var(--muted); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .header .desc { color: var(--muted); font-size: 12px; margin-top: 8px; max-width: 700px; line-height: 1.7; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin-bottom: 24px; }
+    @media(max-width:780px){ .kpi-grid { grid-template-columns: repeat(2,1fr); } }
+
+    .kpi { background: var(--surf); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+    .kpi .kpi-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
+    .kpi .kpi-val   { font-size: 20px; font-weight: 700; }
+    .kpi .kpi-sub   { font-size: 10px; color: var(--dim); margin-top: 3px; }
+
+    .main-grid { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
+    @media(max-width:960px){ .main-grid { grid-template-columns: 1fr; } }
+
+    .col-controls { display: flex; flex-direction: column; gap: 12px; }
+    .col-charts   { display: flex; flex-direction: column; gap: 16px; }
+
+    .card { background: var(--surf); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+
+    .section-label {
+      font-size: 10px; color: var(--muted); text-transform: uppercase;
+      letter-spacing: 0.1em; border-bottom: 1px solid var(--border);
+      padding-bottom: 8px; margin-bottom: 14px;
+    }
+    .section-sub { font-size: 11px; color: var(--dim); margin-top: -8px; margin-bottom: 14px; }
+
+    .slider-row { margin-bottom: 18px; }
+    .slider-header { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .slider-header span:first-child { font-size: 12px; color: var(--muted); }
+    .slider-header span:last-child  { font-size: 13px; font-weight: 700; }
+    .slider-note { font-size: 10px; color: var(--dim); margin-top: 2px; }
+
+    .derived-row {
+      background: rgba(255,255,255,.03); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 12px; margin-top: 6px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .derived-row .dr-label { font-size: 11px; color: var(--dim); }
+    .derived-row .dr-val   { font-size: 13px; font-weight: 700; color: var(--muted); }
+    .derived-note { font-size: 10px; color: var(--dim); margin-top: 8px; }
+
+    input[type=range] {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 4px; border-radius: 2px;
+      background: var(--border); outline: none; cursor: pointer;
     }
     input[type=range]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: #58A6FF;
-      cursor: pointer;
-      border: 2px solid #0D1117;
-      transition: background 0.15s;
+      -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: var(--a1); cursor: pointer;
+      border: 2px solid var(--bg); transition: background .15s;
     }
     input[type=range]::-webkit-slider-thumb:hover { background: #79B8FF; }
     input[type=range]::-moz-range-thumb {
       width: 14px; height: 14px; border-radius: 50%;
-      background: #58A6FF; cursor: pointer;
-      border: 2px solid #0D1117;
-    }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { padding: 6px 10px; text-align: right; white-space: nowrap; }
-    th { font-weight: 500; color: #8B949E; font-size: 11px; border-bottom: 1px solid #21262D; }
-    tr:nth-child(even) { background: rgba(255,255,255,0.025); }
-
-    /* responsive grid */
-    .main-grid { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
-    @media (max-width: 900px) {
-      .main-grid { grid-template-columns: 1fr; }
-    }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin-bottom: 24px; }
-    @media (max-width: 800px) {
-      .kpi-grid { grid-template-columns: repeat(2,1fr); }
-    }
-    @media (max-width: 480px) {
-      .kpi-grid { grid-template-columns: 1fr 1fr; }
+      background: var(--a1); cursor: pointer; border: 2px solid var(--bg);
     }
 
-    /* scrollable table wrapper */
+    .badge {
+      display: inline-block; border-radius: 4px; padding: 2px 7px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .badge-fca     { background:#1C3A5E; color:var(--a1); }
+    .badge-stepup  { background:#1C3A26; color:var(--a2); }
+    .badge-steady  { background:#2D3A1C; color:#B5E853;   }
+    .badge-plateau { background:#3A2A1C; color:var(--a3); }
+
     .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; font-size: 11px; }
+    th { font-weight: 500; color: var(--muted); padding: 6px 10px; text-align: right;
+         border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 5px 10px; text-align: right; }
+    tr:nth-child(even) td { background: rgba(255,255,255,.025); }
 
-    /* tooltip */
-    .custom-tooltip {
-      background: #161B22;
-      border: 1px solid #21262D;
-      border-radius: 8px;
-      padding: 12px 16px;
-      font-size: 12px;
-      color: #E6EDF3;
-      min-width: 210px;
-      font-family: 'IBM Plex Mono', monospace;
+    .annotation {
+      border-left: 3px solid var(--ann-border);
+      background: var(--ann-bg);
+      border-top: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      border-radius: 0 10px 10px 0;
+      padding: 16px 20px;
+      font-size: 11px; color: var(--muted); line-height: 1.8;
     }
-    .tooltip-grid { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
+    .annotation b    { color: var(--ann-border); }
+    .annotation .b2  { color: var(--a1); }
+    .annotation .val { color: var(--a2); font-weight: 700; }
 
-    /* footer */
+    .tenor-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    @media(max-width:900px){ .tenor-grid { grid-template-columns: 1fr; } }
+
+    .tenor-card {
+      background: var(--surf); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+    }
+    .tenor-title { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px; }
+    .tenor-sub   { font-size: 10px; color: var(--dim); margin-bottom: 12px; }
+
+    .chart-container       { position: relative; height: 260px; }
+    .chart-container.short { height: 200px; }
+    .chart-container.tenor { height: 230px; }
+
     footer {
-      text-align: center;
-      padding: 24px;
-      color: #6E7681;
-      font-size: 11px;
-      border-top: 1px solid #21262D;
-      margin-top: 32px;
+      text-align: center; padding: 24px; color: var(--dim);
+      font-size: 11px; border-top: 1px solid var(--border); margin-top: 32px; line-height: 2;
     }
-    footer a { color: #58A6FF; text-decoration: none; }
+    footer a { color: var(--a1); text-decoration: none; }
     footer a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
-  <div id="root"></div>
 
-  <script>
-  // ─── pull globals ──────────────────────────────────────────────────────────
-  const { useState, useMemo } = React;
-  const {
-    ComposedChart, AreaChart, LineChart,
-    Area, Bar, Line,
-    XAxis, YAxis, CartesianGrid, Tooltip, Legend,
-    ReferenceLine, ResponsiveContainer
-  } = Recharts;
+<!-- THEME TOGGLE -->
+<button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" aria-label="Toggle light/dark mode">
+  <span id="toggle-label">🌙 Dark</span>
+  <div class="toggle-track"><div class="toggle-thumb"></div></div>
+</button>
 
-  // ─── palette ───────────────────────────────────────────────────────────────
-  const C = {
-    bg:      "#0D1117",
-    surface: "#161B22",
-    border:  "#21262D",
-    a1:      "#58A6FF",   // FCA T-bills
-    a2:      "#3FB950",   // BoE T-bills
-    a3:      "#FF9500",   // Total T-bills
-    a4:      "#DA3633",   // BoE deposit
-    muted:   "#8B949E",
-    text:    "#E6EDF3",
-    dim:     "#6E7681",
-    gold:    "#E0C070",
-  };
+<!-- HEADER -->
+<div class="header">
+  <div class="sub">DMO Consultation Response · Demand Modelling</div>
+  <h1>GBP Stablecoin T-Bill Demand Model</h1>
+  <div class="desc">
+    Models T-bill demand across the full regulatory lifecycle: FCA non-systemic &rarr; BoE step-up &rarr; BoE steady-state &rarr; plateau.
+    Assumes a 5/25/70 split across 1-month, 3-month, and 6-month tenors.
+    Weekly demand reflects rollover of the existing stock at each maturity date.
+    Tenor split: 5% in 1-month, 25% in 3-month, 70% in 6-month bills.
+    Dashed lines show current DMO weekly offering per tenor.
+  </div>
+</div>
 
-  // ─── formatters ────────────────────────────────────────────────────────────
-  const bn  = v => v >= 1000 ? `£${(v/1000).toFixed(1)}T` : `£${v.toFixed(1)}B`;
-  const pct = v => `${v.toFixed(1)}%`;
+<!-- KPIs -->
+<div class="kpi-grid">
+  <div class="kpi" style="border-top:2px solid var(--a3)">
+    <div class="kpi-label">Peak T-bill stock</div>
+    <div class="kpi-val" id="kpi-peak" style="color:var(--a3)">—</div>
+    <div class="kpi-sub" id="kpi-peak-sub">—</div>
+  </div>
+  <div class="kpi" style="border-top:2px solid var(--a2)">
+    <div class="kpi-label">Plateau T-bill stock</div>
+    <div class="kpi-val" id="kpi-plateau" style="color:var(--a2)">—</div>
+    <div class="kpi-sub">Permanent structural demand</div>
+  </div>
+  <div class="kpi" style="border-top:2px solid var(--a1)">
+    <div class="kpi-label">Years to systemic</div>
+    <div class="kpi-val" id="kpi-systemic" style="color:var(--a1)">—</div>
+    <div class="kpi-sub" id="kpi-systemic-sub">—</div>
+  </div>
+  <div class="kpi" style="border-top:2px solid var(--a5)">
+    <div class="kpi-label">Peak weekly demand (1M)</div>
+    <div class="kpi-val" id="kpi-weekly" style="color:var(--a5)">—</div>
+    <div class="kpi-sub">vs £1B current DMO offer</div>
+  </div>
+</div>
 
-  // ─── model ─────────────────────────────────────────────────────────────────
-  function buildModel(p) {
-    const rows = [];
-    let size = p.startBn;
-    let phase = "FCA";
-    let yearInBoE = 0;
+<!-- MAIN GRID -->
+<div class="main-grid">
 
-    for (let y = 0; y <= 60; y++) {
-      // determine phase
-      if (size >= p.plateauBn) phase = "Plateau";
-      else if (size >= p.systemicThreshold) {
-        yearInBoE++;
-        phase = yearInBoE <= p.stepupYears ? "BoE_stepup" : "BoE_steady";
-      } else {
-        phase = "FCA";
-      }
+  <!-- CONTROLS -->
+  <div class="col-controls">
+    <div class="card">
+      <div class="section-label">Growth Parameters</div>
+      <div id="ctrl-growth"></div>
+    </div>
+    <div class="card">
+      <div class="section-label">FCA Regime — Backing Mix</div>
+      <div id="ctrl-fca"></div>
+      <div class="derived-row">
+        <span class="dr-label">Cash / ODDR (auto)</span>
+        <span class="dr-val" id="fca-cash-derived">—</span>
+      </div>
+      <div class="derived-note">Cash = 100% &minus; T-bills. Regulatory floor: min 5%.</div>
+    </div>
+    <div class="card">
+      <div class="section-label">BoE Regime — Backing Mix</div>
+      <div id="ctrl-boe"></div>
+    </div>
+  </div>
 
-      let tbillFCA=0, tbillBoE=0, boeDeposit=0, cashFCA=0;
-      if (phase === "FCA") {
-        tbillFCA  = size * (p.fcaTbillPct / 100);
-        cashFCA   = size * (p.fcaCashPct  / 100);
-      } else if (phase === "BoE_stepup") {
-        tbillBoE  = size * (p.stepupTbillPct / 100);
-        boeDeposit= size * ((100 - p.stepupTbillPct) / 100);
-      } else {
-        tbillBoE  = size * (p.boeTbillPct  / 100);
-        boeDeposit= size * (p.boeDepositPct / 100);
-      }
-      const totalTbill = tbillFCA + tbillBoE;
+  <!-- CHARTS -->
+  <div class="col-charts">
 
-      rows.push({
-        year: y, label: `Y${y}`,
-        size:       +size.toFixed(2),
-        phase,
-        tbillFCA:   +tbillFCA.toFixed(2),
-        tbillBoE:   +tbillBoE.toFixed(2),
-        totalTbill: +totalTbill.toFixed(2),
-        boeDeposit: +boeDeposit.toFixed(2),
-        cashFCA:    +cashFCA.toFixed(2),
-      });
+    <!-- Chart 1: Total T-bill stock -->
+    <div class="card">
+      <div class="section-label">Total T-Bill Stock (All Tenors)</div>
+      <div class="section-sub">Aggregate stablecoin-driven T-bill holdings over time (£B)</div>
+      <div class="chart-container">
+        <canvas id="chart-tbill"></canvas>
+      </div>
+    </div>
 
-      // plateau stop after a few extra years
-      if (phase === "Plateau") {
-        const firstPlateau = rows.findIndex(r => r.phase === "Plateau");
-        if (y - firstPlateau >= p.plateauYears) break;
-      } else if (phase === "FCA") {
-        size = Math.min(size * (1 + p.fcaGrowthCagr/100), p.plateauBn);
-      } else {
-        size = Math.min(size * (1 + p.boeGrowthCagr/100), p.plateauBn);
-      }
+    <!-- Tenor charts -->
+    <div>
+      <div class="section-label" style="margin-bottom:8px;">Demand vs DMO Weekly Offering — by Tenor</div>
+      <div class="section-sub" style="margin-top:0;margin-bottom:12px;">
+        Portfolio split: 5% 1M · 25% 3M · 70% 6M. Dashed red line = current DMO weekly offer.
+        Weekly demand = rollover of existing stock at each maturity.
+      </div>
+      <div class="tenor-grid">
+
+        <div class="tenor-card" style="border-top:2px solid var(--a1)">
+          <div class="tenor-title" style="color:var(--a1)">1-Month T-Bills</div>
+          <div class="tenor-sub">~4.3 weeks · 5% of stock · DMO offer: £1B/wk</div>
+          <div class="chart-container tenor">
+            <canvas id="chart-1m"></canvas>
+          </div>
+        </div>
+
+        <div class="tenor-card" style="border-top:2px solid var(--a2)">
+          <div class="tenor-title" style="color:var(--a2)">3-Month T-Bills</div>
+          <div class="tenor-sub">~13 weeks · 25% of stock · DMO offer: £2B/wk</div>
+          <div class="chart-container tenor">
+            <canvas id="chart-3m"></canvas>
+          </div>
+        </div>
+
+        <div class="tenor-card" style="border-top:2px solid var(--a5)">
+          <div class="tenor-title" style="color:var(--a5)">6-Month T-Bills</div>
+          <div class="tenor-sub">~26 weeks · 70% of stock · DMO offer: £3B/wk</div>
+          <div class="chart-container tenor">
+            <canvas id="chart-6m"></canvas>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Backing pool breakdown -->
+    <div class="card">
+      <div class="section-label">Full Backing Pool Breakdown</div>
+      <div class="section-sub">Stablecoin size (line) and all asset components (stacked bars, £B)</div>
+      <div class="chart-container short">
+        <canvas id="chart-backing"></canvas>
+      </div>
+    </div>
+
+    <!-- Data table -->
+    <div class="card">
+      <div class="section-label">Key Data Points</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="text-align:left">Year</th>
+              <th style="text-align:left">Phase</th>
+              <th>Stablecoin</th>
+              <th>T-bills</th>
+              <th>BoE Deposit</th>
+              <th>Cash</th>
+              <th>T-bill %</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Annotation -->
+    <div class="annotation">
+      <b>Reading the tenor charts:</b> Weekly demand = (tenor share × T-bill stock) &divide; (maturity weeks) — the rollover of existing stock as bills mature each week.
+      With 5/25/70 splits at the £300B plateau: 1M tranche is £15B rolling every 4.3 weeks, 3M is £75B every 13 weeks, 6M is £210B every 26 weeks.
+      Despite holding the largest stock, 6M generates lower weekly demand than 3M because it turns over so slowly.
+      <br><br>
+      <span class="b2"><b>The dashed lines</b></span> show the current DMO weekly offer per tenor. Where the demand curve <em>exceeds</em> the dashed line, stablecoin issuers would be absorbing more than the entire current weekly tender — a structural signal for DMO to consider expanding primary issuance.
+    </div>
+
+  </div>
+</div>
+
+<footer>
+  <div>GBP Stablecoin T-Bill Demand Model &middot; Companion to DMO Consultation Response (Q4), February 2026</div>
+  <div>
+    <a href="https://www.fca.org.uk/publication/consultation/cp25-14.pdf" target="_blank">FCA CP25/14</a> &middot;
+    <a href="https://www.fca.org.uk/publication/consultation/cp25-15.pdf" target="_blank">FCA CP25/15</a> &middot;
+    <a href="https://www.bankofengland.co.uk/paper/2025/cp/proposed-regulatory-regime-for-sterling-denominated-systemic-stablecoins" target="_blank">BoE CP Nov 2025</a> &middot;
+    <a href="https://assets.publishing.service.gov.uk/media/695b938653866d6cdff21ad1/The_UK_Treasury_bill_market_-_a_consultation_document.pdf" target="_blank">DMO Consultation Jan 2026</a>
+  </div>
+</footer>
+
+<script>
+// ── palette ────────────────────────────────────────────────────────────────
+const A1='#58A6FF', A2='#3FB950', A3='#FF9500', A4='#DA3633', A5='#BC8CFF';
+const GOLD='#E0C070', MUTED='#8B949E', BORDER='#21262D';
+
+// ── parameters (defaults as requested) ───────────────────────────────────
+const P = {
+  startBn:           10,    // £10B, range 1–20
+  systemicThreshold: 100,
+  plateauBn:         500,
+  fcaGrowthCagr:     40,    // 40% FCA default
+  boeGrowthCagr:     20,    // 20% BoE default
+  plateauYears:      5,
+  fcaTbillPct:       80,    // cash auto-derived = max(5, 100-this)
+  boeDepositPct:     40,
+  boeTbillPct:       60,
+  stepupTbillPct:    90,
+  stepupYears:       3,
+};
+
+// Cash is always derived — not a user control
+function fcaCashPct() { return Math.max(5, 100 - P.fcaTbillPct); }
+
+// DMO weekly offering (£B), maturity weeks, and portfolio share per tenor
+const TENOR = {
+  '1M': { dmo: 1.0, weeks: 52 / 12, share: 0.05 },  // ~4.33 weeks,  5% of stock
+  '3M': { dmo: 2.0, weeks: 52 / 4,  share: 0.25 },  // ~13 weeks,   25% of stock
+  '6M': { dmo: 3.0, weeks: 52 / 2,  share: 0.70 },  // ~26 weeks,   70% of stock
+};
+
+// ── formatters ────────────────────────────────────────────────────────────
+const bn  = v => v >= 1000 ? `£${(v/1000).toFixed(1)}T` : `£${v.toFixed(2)}B`;
+const pct = v => `${v.toFixed(1)}%`;
+
+// ── annual model ──────────────────────────────────────────────────────────
+function buildModel() {
+  const rows = [];
+  let size = P.startBn, phase = 'FCA', yearInBoE = 0;
+
+  for (let y = 0; y <= 70; y++) {
+    if (size >= P.plateauBn) {
+      phase = 'Plateau';
+    } else if (size >= P.systemicThreshold) {
+      yearInBoE++;
+      phase = yearInBoE <= P.stepupYears ? 'BoE_stepup' : 'BoE_steady';
+    } else {
+      phase = 'FCA';
     }
-    return rows;
-  }
 
-  // ─── phase helpers ─────────────────────────────────────────────────────────
-  const PHASE_LABEL = {
-    FCA:        "FCA Non-Systemic",
-    BoE_stepup: "BoE Step-Up",
-    BoE_steady: "BoE Steady-State",
-    Plateau:    "Plateau",
-  };
-  const PHASE_COLORS = {
-    FCA:        { bg:"#1C3A5E", fg: C.a1 },
-    BoE_stepup: { bg:"#1C3A26", fg: C.a2 },
-    BoE_steady: { bg:"#2D3A1C", fg:"#B5E853" },
-    Plateau:    { bg:"#3A2A1C", fg: C.a3 },
-  };
+    let tFCA=0, tBoE=0, dep=0, cash=0;
+    if (phase === 'FCA') {
+      tFCA = size * (P.fcaTbillPct / 100);
+      cash = size * (fcaCashPct()  / 100);
+    } else if (phase === 'BoE_stepup') {
+      tBoE = size * (P.stepupTbillPct / 100);
+      dep  = size * ((100 - P.stepupTbillPct) / 100);
+    } else {
+      tBoE = size * (P.boeTbillPct  / 100);
+      dep  = size * (P.boeDepositPct / 100);
+    }
 
-  // ─── sub-components ────────────────────────────────────────────────────────
-  function PhaseBadge({ phase }) {
-    const c = PHASE_COLORS[phase] || { bg:C.border, fg:C.muted };
-    return React.createElement("span", {
-      style:{
-        background:c.bg, color:c.fg,
-        borderRadius:4, padding:"2px 7px",
-        fontSize:10, fontWeight:700,
-        letterSpacing:"0.06em", textTransform:"uppercase",
-        display:"inline-block",
-      }
-    }, PHASE_LABEL[phase] || phase);
-  }
-
-  function Slider({ label, value, min, max, step, onChange, fmt, note }) {
-    return React.createElement("div", { style:{ marginBottom:18 } },
-      React.createElement("div", {
-        style:{ display:"flex", justifyContent:"space-between", marginBottom:4 }
-      },
-        React.createElement("span", { style:{ color:C.muted, fontSize:12 } }, label),
-        React.createElement("span", {
-          style:{ color:C.text, fontWeight:700, fontSize:13, fontFamily:"monospace" }
-        }, fmt ? fmt(value) : value)
-      ),
-      React.createElement("input", {
-        type:"range", min, max, step, value,
-        onChange: e => onChange(Number(e.target.value)),
-        style:{ width:"100%", cursor:"pointer" }
-      }),
-      note && React.createElement("div", {
-        style:{ color:C.dim, fontSize:10, marginTop:2 }
-      }, note)
-    );
-  }
-
-  function CustomTooltip({ active, payload, label }) {
-    if (!active || !payload?.length) return null;
-    const d = payload[0]?.payload;
-    if (!d) return null;
-    return React.createElement("div", { className:"custom-tooltip" },
-      React.createElement("div", { style:{ fontWeight:700, marginBottom:4 } }, `Year ${d.year}`),
-      React.createElement("div", {
-        style:{ color:C.muted, fontSize:10, textTransform:"uppercase",
-                letterSpacing:"0.05em", marginBottom:8 }
-      }, PHASE_LABEL[d.phase] || d.phase),
-      React.createElement("div", { className:"tooltip-grid" },
-        React.createElement("span", { style:{ color:C.muted } }, "Stablecoin"),
-        React.createElement("span", { style:{ fontWeight:600 } }, bn(d.size)),
-        React.createElement("span", { style:{ color:C.a3 } }, "Total T-bills"),
-        React.createElement("span", { style:{ color:C.a3, fontWeight:600 } }, bn(d.totalTbill)),
-        d.tbillFCA > 0 && React.createElement(React.Fragment, null,
-          React.createElement("span", { style:{ color:C.a1 } }, "└ FCA T-bills"),
-          React.createElement("span", { style:{ color:C.a1 } }, bn(d.tbillFCA))
-        ),
-        d.tbillBoE > 0 && React.createElement(React.Fragment, null,
-          React.createElement("span", { style:{ color:C.a2 } }, "└ BoE T-bills"),
-          React.createElement("span", { style:{ color:C.a2 } }, bn(d.tbillBoE))
-        ),
-        d.boeDeposit > 0 && React.createElement(React.Fragment, null,
-          React.createElement("span", { style:{ color:C.a4 } }, "BoE Deposit"),
-          React.createElement("span", { style:{ color:C.a4 } }, bn(d.boeDeposit))
-        ),
-        d.cashFCA > 0 && React.createElement(React.Fragment, null,
-          React.createElement("span", { style:{ color:C.muted } }, "Cash (ODDR)"),
-          React.createElement("span", { style:{ color:C.muted } }, bn(d.cashFCA))
-        ),
-      )
-    );
-  }
-
-  function Card({ children, style={}, accentColor }) {
-    return React.createElement("div", {
-      style:{
-        background:C.surface,
-        border:`1px solid ${C.border}`,
-        borderTop: accentColor ? `2px solid ${accentColor}` : `1px solid ${C.border}`,
-        borderRadius:10,
-        padding:"16px 20px",
-        ...style,
-      }
-    }, children);
-  }
-
-  function SectionLabel({ title, sub }) {
-    return React.createElement("div", { style:{ marginBottom:14 } },
-      React.createElement("div", {
-        style:{ fontSize:10, color:C.muted, textTransform:"uppercase",
-                letterSpacing:"0.1em", marginBottom: sub ? 2 : 0,
-                borderBottom:`1px solid ${C.border}`, paddingBottom:8 }
-      }, title),
-      sub && React.createElement("div", { style:{ fontSize:11, color:C.dim } }, sub)
-    );
-  }
-
-  // ─── main app ──────────────────────────────────────────────────────────────
-  function App() {
-    const [p, setP] = useState({
-      startBn:           1,
-      systemicThreshold: 100,
-      plateauBn:         500,
-      fcaGrowthCagr:     20,
-      boeGrowthCagr:     15,
-      plateauYears:      5,
-      fcaTbillPct:       80,
-      fcaCashPct:        15,
-      boeDepositPct:     40,
-      boeTbillPct:       60,
-      stepupTbillPct:    90,
-      stepupYears:       3,
+    rows.push({
+      y, phase,
+      size:  +size.toFixed(3),
+      tFCA:  +tFCA.toFixed(3),
+      tBoE:  +tBoE.toFixed(3),
+      total: +(tFCA + tBoE).toFixed(3),
+      dep:   +dep.toFixed(3),
+      cash:  +cash.toFixed(3),
     });
-    const set = k => v => setP(prev => ({ ...prev, [k]: v }));
 
-    const data = useMemo(() => buildModel(p), [p]);
-
-    const systemicRow = data.find(r => r.phase==="BoE_stepup" || r.phase==="BoE_steady");
-    const steadyRow   = data.find(r => r.phase==="BoE_steady");
-    const plateauRow  = data.find(r => r.phase==="Plateau");
-    const peakTbill   = Math.max(...data.map(r => r.totalTbill));
-    const peakRow     = data.find(r => r.totalTbill === peakTbill);
-
-    const sysY   = systemicRow?.label;
-    const stY    = steadyRow?.label;
-    const platY  = plateauRow?.label;
-
-    // sparse table rows
-    const stride = Math.max(1, Math.floor(data.length / 14));
-    const tableRows = data.filter((_, i) => i % stride === 0 || i === data.length - 1);
-
-    const wrap = { padding:"24px", maxWidth:1400, margin:"0 auto" };
-    const h    = (txt, style={}) => React.createElement("div", { style }, txt);
-
-    return React.createElement("div", { style: wrap },
-
-      // ── header ──────────────────────────────────────────────────────────
-      React.createElement("div", { style:{ marginBottom:28 } },
-        h("DMO Consultation Response · Demand Modelling", {
-          fontSize:11, color:C.muted, letterSpacing:"0.12em",
-          textTransform:"uppercase", marginBottom:6
-        }),
-        React.createElement("h1", {
-          style:{ fontSize:24, fontWeight:700, color:C.text,
-                  margin:0, letterSpacing:"-0.02em",
-                  fontFamily:"'IBM Plex Sans', sans-serif" }
-        }, "GBP Stablecoin T-Bill Demand Model"),
-        h("Models T-bill demand across the full regulatory lifecycle: FCA non-systemic → BoE step-up → BoE steady-state → plateau. Adjust parameters to explore scenarios.", {
-          color:C.muted, fontSize:12, marginTop:8, maxWidth:640, lineHeight:1.7
-        })
-      ),
-
-      // ── KPI strip ───────────────────────────────────────────────────────
-      React.createElement("div", { className:"kpi-grid" },
-        ...[
-          { label:"Peak T-bill demand",    val:bn(peakTbill),
-            sub:`Year ${peakRow?.year} · ${(peakRow?.phase||"").replace("_"," ")}`, color:C.a3 },
-          { label:"Plateau T-bill demand", val:bn(plateauRow?.totalTbill||0),
-            sub:"Permanent structural demand",                                        color:C.a2 },
-          { label:"Years to systemic",     val:systemicRow ? `Year ${systemicRow.year}` : "—",
-            sub:`At £${p.systemicThreshold}B threshold`,                              color:C.a1 },
-          { label:"Years to plateau",      val:plateauRow  ? `Year ${plateauRow.year}`  : "—",
-            sub:`At £${p.plateauBn}B`,                                                color:C.a4 },
-        ].map((k,i) =>
-          React.createElement(Card, { key:i, accentColor:k.color },
-            h(k.label, { fontSize:10, color:C.muted, textTransform:"uppercase",
-                         letterSpacing:"0.08em", marginBottom:6 }),
-            h(k.val,   { fontSize:20, fontWeight:700, color:k.color }),
-            h(k.sub,   { fontSize:10, color:C.dim, marginTop:3 })
-          )
-        )
-      ),
-
-      // ── main grid ───────────────────────────────────────────────────────
-      React.createElement("div", { className:"main-grid" },
-
-        // controls column
-        React.createElement("div", { style:{ display:"flex", flexDirection:"column", gap:12 } },
-
-          React.createElement(Card, null,
-            React.createElement(SectionLabel, { title:"Growth Parameters" }),
-            React.createElement(Slider, { label:"Starting size",       value:p.startBn,           min:0.5, max:10,  step:0.5, onChange:set("startBn"),           fmt:v=>`£${v}B` }),
-            React.createElement(Slider, { label:"Systemic threshold",  value:p.systemicThreshold, min:10,  max:200, step:10,  onChange:set("systemicThreshold"), fmt:v=>`£${v}B`, note:"BoE regime kicks in above this" }),
-            React.createElement(Slider, { label:"Plateau size",        value:p.plateauBn,         min:100, max:1000,step:50,  onChange:set("plateauBn"),         fmt:v=>`£${v}B` }),
-            React.createElement(Slider, { label:"FCA phase CAGR",      value:p.fcaGrowthCagr,     min:5,   max:50,  step:1,   onChange:set("fcaGrowthCagr"),     fmt:v=>`${v}%` }),
-            React.createElement(Slider, { label:"BoE phase CAGR",      value:p.boeGrowthCagr,     min:5,   max:40,  step:1,   onChange:set("boeGrowthCagr"),     fmt:v=>`${v}%` }),
-          ),
-
-          React.createElement(Card, null,
-            React.createElement(SectionLabel, { title:"FCA Regime Backing" }),
-            React.createElement(Slider, { label:"T-bills %",    value:p.fcaTbillPct, min:5,  max:90, step:5, onChange:set("fcaTbillPct"), fmt:pct, note:"Core backing asset" }),
-            React.createElement(Slider, { label:"Cash (ODDR) %",value:p.fcaCashPct,  min:5,  max:30, step:1, onChange:set("fcaCashPct"),  fmt:pct, note:"Min 5% regulatory floor" }),
-          ),
-
-          React.createElement(Card, null,
-            React.createElement(SectionLabel, { title:"BoE Regime Backing" }),
-            React.createElement(Slider, { label:"Step-up T-bills %", value:p.stepupTbillPct, min:60, max:95, step:5, onChange:set("stepupTbillPct"), fmt:pct, note:"Max 95% during step-up" }),
-            React.createElement(Slider, { label:"Step-up duration",  value:p.stepupYears,    min:1,  max:5,  step:1, onChange:set("stepupYears"),    fmt:v=>`${v} yr` }),
-            React.createElement(Slider, { label:"Steady T-bills %",  value:p.boeTbillPct,    min:30, max:60, step:5, onChange:set("boeTbillPct"),    fmt:pct, note:"Max 60% at steady state" }),
-            React.createElement(Slider, { label:"BoE deposit %",     value:p.boeDepositPct,  min:40, max:60, step:5, onChange:set("boeDepositPct"),  fmt:pct, note:"Min 40% unremunerated" }),
-          ),
-
-        ), // end controls
-
-        // charts column
-        React.createElement("div", { style:{ display:"flex", flexDirection:"column", gap:16 } },
-
-          // chart 1 — T-bill demand
-          React.createElement(Card, null,
-            React.createElement(SectionLabel, {
-              title:"T-Bill Demand Over Time",
-              sub:"FCA vs BoE regime allocation to T-bills (£B)"
-            }),
-            React.createElement(ResponsiveContainer, { width:"100%", height:260 },
-              React.createElement(ComposedChart, { data, margin:{ top:4, right:8, left:0, bottom:0 } },
-                React.createElement(CartesianGrid, { stroke:C.border, strokeDasharray:"3 3" }),
-                React.createElement(XAxis, {
-                  dataKey:"label", tick:{ fill:C.muted, fontSize:10 },
-                  tickLine:false, interval: Math.floor(data.length/8)
-                }),
-                React.createElement(YAxis, {
-                  tick:{ fill:C.muted, fontSize:10 }, tickLine:false,
-                  tickFormatter: v=>`£${v}B`, width:64
-                }),
-                React.createElement(Tooltip, { content: React.createElement(CustomTooltip) }),
-                React.createElement(Legend, { wrapperStyle:{ fontSize:11, color:C.muted, paddingTop:8 } }),
-                sysY  && React.createElement(ReferenceLine, { x:sysY,  stroke:C.a1, strokeDasharray:"4 3",
-                  label:{ value:"Systemic", fill:C.a1,  fontSize:9, position:"insideTopLeft" } }),
-                stY   && React.createElement(ReferenceLine, { x:stY,   stroke:C.a2, strokeDasharray:"4 3",
-                  label:{ value:"Steady",   fill:C.a2,  fontSize:9, position:"insideTopLeft" } }),
-                platY && React.createElement(ReferenceLine, { x:platY, stroke:C.a3, strokeDasharray:"4 3",
-                  label:{ value:"Plateau",  fill:C.a3,  fontSize:9, position:"insideTopLeft" } }),
-                React.createElement(Area, { type:"monotone", dataKey:"tbillFCA", name:"FCA T-bills",
-                  stackId:"1", stroke:C.a1, fill:C.a1, fillOpacity:0.25, strokeWidth:1.5 }),
-                React.createElement(Area, { type:"monotone", dataKey:"tbillBoE", name:"BoE T-bills",
-                  stackId:"1", stroke:C.a2, fill:C.a2, fillOpacity:0.3,  strokeWidth:1.5 }),
-                React.createElement(Line, { type:"monotone", dataKey:"totalTbill", name:"Total T-bills",
-                  stroke:C.a3, strokeWidth:2.5, dot:false }),
-              )
-            )
-          ),
-
-          // chart 2 — full backing breakdown
-          React.createElement(Card, null,
-            React.createElement(SectionLabel, {
-              title:"Full Backing Pool Breakdown",
-              sub:"Stablecoin size (line) and asset allocation (stacked bars, £B)"
-            }),
-            React.createElement(ResponsiveContainer, { width:"100%", height:240 },
-              React.createElement(ComposedChart, { data, margin:{ top:4, right:8, left:0, bottom:0 } },
-                React.createElement(CartesianGrid, { stroke:C.border, strokeDasharray:"3 3" }),
-                React.createElement(XAxis, {
-                  dataKey:"label", tick:{ fill:C.muted, fontSize:10 },
-                  tickLine:false, interval: Math.floor(data.length/8)
-                }),
-                React.createElement(YAxis, {
-                  tick:{ fill:C.muted, fontSize:10 }, tickLine:false,
-                  tickFormatter: v=>`£${v}B`, width:64
-                }),
-                React.createElement(Tooltip, { content: React.createElement(CustomTooltip) }),
-                React.createElement(Legend, { wrapperStyle:{ fontSize:11, color:C.muted, paddingTop:8 } }),
-                React.createElement(Bar, { dataKey:"tbillFCA",   name:"FCA T-bills",     stackId:"a", fill:C.a1, fillOpacity:0.85 }),
-                React.createElement(Bar, { dataKey:"tbillBoE",   name:"BoE T-bills",     stackId:"a", fill:C.a2, fillOpacity:0.85 }),
-                React.createElement(Bar, { dataKey:"boeDeposit", name:"BoE Deposit",     stackId:"a", fill:C.a4, fillOpacity:0.7  }),
-                React.createElement(Bar, { dataKey:"cashFCA",    name:"FCA Cash (ODDR)", stackId:"a", fill:C.muted, fillOpacity:0.5 }),
-                React.createElement(Line, { type:"monotone", dataKey:"size", name:"Stablecoin size",
-                  stroke:C.gold, strokeWidth:2, dot:false }),
-              )
-            )
-          ),
-
-          // data table
-          React.createElement(Card, null,
-            React.createElement(SectionLabel, { title:"Key Data Points" }),
-            React.createElement("div", { className:"table-wrap" },
-              React.createElement("table", null,
-                React.createElement("thead", null,
-                  React.createElement("tr", null,
-                    ...["Year","Phase","Stablecoin","T-bills (total)","FCA T-bills","BoE T-bills","BoE Deposit","T-bill %"].map(h =>
-                      React.createElement("th", { key:h }, h)
-                    )
-                  )
-                ),
-                React.createElement("tbody", null,
-                  ...tableRows.map((r,i) =>
-                    React.createElement("tr", { key:i },
-                      React.createElement("td", { style:{ color:C.muted } }, r.year),
-                      React.createElement("td", { style:{ textAlign:"left" } },
-                        React.createElement(PhaseBadge, { phase:r.phase })
-                      ),
-                      React.createElement("td", null, bn(r.size)),
-                      React.createElement("td", { style:{ color:C.a3, fontWeight:600 } }, bn(r.totalTbill)),
-                      React.createElement("td", { style:{ color:C.a1 } }, r.tbillFCA > 0 ? bn(r.tbillFCA) : "—"),
-                      React.createElement("td", { style:{ color:C.a2 } }, r.tbillBoE > 0 ? bn(r.tbillBoE) : "—"),
-                      React.createElement("td", { style:{ color:C.a4 } }, r.boeDeposit > 0 ? bn(r.boeDeposit) : "—"),
-                      React.createElement("td", { style:{ color:C.muted } },
-                        r.size > 0 ? pct((r.totalTbill / r.size) * 100) : "—"
-                      ),
-                    )
-                  )
-                )
-              )
-            )
-          ),
-
-          // annotation
-          React.createElement(Card, {
-            style:{ borderLeft:`3px solid ${C.a3}`, background:"#1A1A0D", borderTop:`1px solid ${C.border}` }
-          },
-            React.createElement("div", { style:{ fontSize:11, color:C.muted, lineHeight:1.8 } },
-              React.createElement("strong", { style:{ color:C.a3 } }, "Reading this model: "),
-              `The step-up regime (BoE systemic recognition) creates a near-term T-bill demand spike — issuers can hold up to ${p.stepupTbillPct}% in government debt initially. Growth then slows as incremental stablecoin issuance is directed to the unremunerated BoE deposit rather than more T-bills. At plateau (£${p.plateauBn}B), T-bill demand stabilises at a constant `,
-              React.createElement("strong", { style:{ color:C.a2 } },
-                `£${(p.plateauBn * p.boeTbillPct / 100).toFixed(0)}B`
-              ),
-              " — structural, non-discretionary demand anchored in the BoE's backing asset rules. ",
-              React.createElement("br"),
-              React.createElement("br"),
-              React.createElement("strong", { style:{ color:C.a1 } }, "Key transition: "),
-              "When an issuer graduates from FCA to BoE regime, T-bill holdings fall as 40% must migrate to unremunerated BoE deposits. The step-up provision smooths this by allowing up to ",
-              React.createElement("strong", null, `${p.stepupTbillPct}%`),
-              ` in government debt for the first ${p.stepupYears} year(s) post-recognition.`
-            )
-          ),
-
-        ) // end charts column
-      ), // end main grid
-
-      // footer
-      React.createElement("footer", null,
-        React.createElement("div", { style:{ marginBottom:6 } },
-          "GBP Stablecoin T-Bill Demand Model · Companion to DMO Consultation Response (Q4), January 2026"
-        ),
-        React.createElement("div", null,
-          "Regulatory basis: ",
-          React.createElement("a", { href:"https://www.fca.org.uk/publication/consultation/cp25-14.pdf", target:"_blank" }, "FCA CP25/14"),
-          " · ",
-          React.createElement("a", { href:"https://www.fca.org.uk/publication/consultation/cp25-15.pdf", target:"_blank" }, "FCA CP25/15"),
-          " · ",
-          React.createElement("a", { href:"https://www.bankofengland.co.uk/paper/2025/cp/proposed-regulatory-regime-for-sterling-denominated-systemic-stablecoins", target:"_blank" }, "BoE CP Nov 2025"),
-          " · ",
-          React.createElement("a", { href:"https://assets.publishing.service.gov.uk/media/695b938653866d6cdff21ad1/The_UK_Treasury_bill_market_-_a_consultation_document.pdf", target:"_blank" }, "DMO Consultation Jan 2026"),
-        )
-      )
-
-    ); // end wrap
+    if (phase === 'Plateau') {
+      const firstPlat = rows.findIndex(r => r.phase === 'Plateau');
+      if (y - firstPlat >= P.plateauYears) break;
+    } else if (phase === 'FCA') {
+      size = Math.min(size * (1 + P.fcaGrowthCagr / 100), P.plateauBn);
+    } else {
+      size = Math.min(size * (1 + P.boeGrowthCagr / 100), P.plateauBn);
+    }
   }
+  return rows;
+}
 
-  // ─── mount ─────────────────────────────────────────────────────────────────
-  const root = ReactDOM.createRoot(document.getElementById("root"));
-  root.render(React.createElement(App));
-  </script>
+// Weekly demand for one tenor = (share of total stock) / weeks per maturity
+// 1M: 10%, 3M: 30%, 6M: 60%
+function weeklyDemand(totalBn, tenorKey) {
+  const t = TENOR[tenorKey];
+  return +((totalBn * t.share) / t.weeks).toFixed(4);
+}
+
+// ── chart factory ─────────────────────────────────────────────────────────
+function baseOpts(yFmt, ttFmt) {
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    plugins: {
+      legend: { labels: { color:MUTED, font:{ family:"'IBM Plex Mono',monospace", size:10 }, boxWidth:10, padding:12 } },
+      tooltip: {
+        backgroundColor:'#161B22', borderColor:BORDER, borderWidth:1,
+        titleColor:'#E6EDF3', bodyColor:MUTED,
+        titleFont:{ family:"'IBM Plex Mono',monospace", size:11, weight:'bold' },
+        bodyFont:{ family:"'IBM Plex Mono',monospace", size:10 },
+        padding:10,
+        callbacks: { label: ttFmt }
+      }
+    },
+    scales: {
+      x: { ticks:{ color:MUTED, font:{ size:9, family:"'IBM Plex Mono',monospace" }, maxRotation:0, maxTicksLimit:10 }, grid:{ display:false }, border:{ display:true, color:BORDER } },
+      y: { ticks:{ color:MUTED, font:{ size:9, family:"'IBM Plex Mono',monospace" }, callback:yFmt }, grid:{ display:false }, border:{ display:true, color:BORDER }, beginAtZero:true }
+    }
+  };
+}
+
+function makeTenorChart(canvasId, color, tenorKey) {
+  const dmo = TENOR[tenorKey].dmo;
+  const opts = baseOpts(
+    v => `£${v.toFixed(2)}B`,
+    ctx => {
+      if (ctx.dataset.label === 'DMO weekly offer') return ` DMO offer: £${dmo}B/wk`;
+      return ` Rollover demand: £${ctx.parsed.y.toFixed(3)}B/wk`;
+    }
+  );
+  return new Chart(document.getElementById(canvasId).getContext('2d'), {
+    data: { labels:[], datasets:[
+      {
+        type: 'line', label: 'Rollover demand', data: [],
+        borderColor: color, backgroundColor: color + '33',
+        fill: true, borderWidth: 2, pointRadius: 0, tension: 0.35, order: 1,
+      },
+      {
+        type: 'line', label: 'DMO weekly offer', data: [],
+        borderColor: '#E05252', borderWidth: 1.5,
+        borderDash: [6, 4], pointRadius: 0, tension: 0, order: 0,
+      },
+    ]},
+    options: opts,
+  });
+}
+
+let chart1, chart1M, chart3M, chart6M, chartBacking;
+
+function initCharts() {
+  // Chart 1: Total stock — single T-bill line
+  const o1 = baseOpts(v => `£${v}B`, ctx => ` ${ctx.dataset.label}: ${bn(ctx.parsed.y)}`);
+  chart1 = new Chart(document.getElementById('chart-tbill').getContext('2d'), {
+    data: { labels:[], datasets:[
+      { type:'line', label:'T-bill stock',  data:[], borderColor:A3, backgroundColor:A3+'22', fill:true, borderWidth:2.5, pointRadius:0, tension:0.3, order:0 },
+      { type:'line', label:'Stablecoin size', data:[], borderColor:GOLD, borderWidth:1.5, borderDash:[5,4], pointRadius:0, tension:0.3, order:1 },
+    ]},
+    options: o1,
+  });
+
+  // Tenor charts
+  chart1M = makeTenorChart('chart-1m', A1, '1M');
+  chart3M = makeTenorChart('chart-3m', A2, '3M');
+  chart6M = makeTenorChart('chart-6m', A5, '6M');
+
+  // Backing breakdown — single T-bill bar
+  const oB = baseOpts(v => `£${v}B`, ctx => ` ${ctx.dataset.label}: ${bn(ctx.parsed.y)}`);
+  oB.scales.y.stacked = true;
+  chartBacking = new Chart(document.getElementById('chart-backing').getContext('2d'), {
+    data: { labels:[], datasets:[
+      { type:'line', label:'Stablecoin total', data:[], borderColor:GOLD,        borderWidth:2, pointRadius:0, tension:0.3, order:0 },
+      { type:'bar',  label:'T-bills',          data:[], backgroundColor:A3+'88', stack:'s', order:1 },
+      { type:'bar',  label:'BoE Deposit',      data:[], backgroundColor:A4+'99', stack:'s', order:1 },
+      { type:'bar',  label:'Cash (ODDR)',       data:[], backgroundColor:MUTED+'55', stack:'s', order:1 },
+    ]},
+    options: oB,
+  });
+}
+
+// ── update ────────────────────────────────────────────────────────────────
+function update() {
+  const rows   = buildModel();
+  const stride = Math.max(1, Math.floor(rows.length / 14));
+  const labels = rows.map((r,i) => (i % stride === 0 || i === rows.length-1) ? `Y${r.y}` : '');
+
+  // Chart 1
+  chart1.data.labels = labels;
+  chart1.data.datasets[0].data = rows.map(r => r.total);
+  chart1.data.datasets[1].data = rows.map(r => r.size);
+  chart1.update('none');
+
+  // Tenor charts
+  const d1M = rows.map(r => weeklyDemand(r.total, '1M'));
+  const d3M = rows.map(r => weeklyDemand(r.total, '3M'));
+  const d6M = rows.map(r => weeklyDemand(r.total, '6M'));
+
+  function setTenor(ch, data, dmo) {
+    ch.data.labels = labels;
+    ch.data.datasets[0].data = data;
+    ch.data.datasets[1].data = rows.map(() => dmo);
+    ch.update('none');
+  }
+  setTenor(chart1M, d1M, TENOR['1M'].dmo);
+  setTenor(chart3M, d3M, TENOR['3M'].dmo);
+  setTenor(chart6M, d6M, TENOR['6M'].dmo);
+
+  // Backing chart
+  chartBacking.data.labels = labels;
+  chartBacking.data.datasets[0].data = rows.map(r => r.size);
+  chartBacking.data.datasets[1].data = rows.map(r => r.total);
+  chartBacking.data.datasets[2].data = rows.map(r => r.dep);
+  chartBacking.data.datasets[3].data = rows.map(r => r.cash);
+  chartBacking.update('none');
+
+  // KPIs
+  const peakTotal = Math.max(...rows.map(r => r.total));
+  const peakRow   = rows.find(r => r.total === peakTotal);
+  const sysRow    = rows.find(r => r.phase === 'BoE_stepup' || r.phase === 'BoE_steady');
+  const platRow   = rows.find(r => r.phase === 'Plateau');
+  const peakW1M   = Math.max(...d1M);
+
+  document.getElementById('kpi-peak').textContent       = bn(peakTotal);
+  document.getElementById('kpi-peak-sub').textContent   = peakRow ? `Year ${peakRow.y} · ${peakRow.phase.replace(/_/g,' ')}` : '—';
+  document.getElementById('kpi-plateau').textContent    = platRow ? bn(platRow.total) : 'N/A';
+  document.getElementById('kpi-systemic').textContent   = sysRow  ? `Year ${sysRow.y}` : 'N/A';
+  document.getElementById('kpi-systemic-sub').textContent = `At £${P.systemicThreshold}B threshold`;
+  document.getElementById('kpi-weekly').textContent     = `£${peakW1M.toFixed(2)}B`;
+
+  // Cash derived display
+  document.getElementById('fca-cash-derived').textContent = `${fcaCashPct()}%`;
+
+  // Annotation
+  const platTotal = platRow ? platRow.total : 0;
+  const ann1m = weeklyDemand(platTotal, '1M');
+  const annEl = document.getElementById('ann-1m-weekly');
+  if (annEl) annEl.textContent = `£${ann1m.toFixed(2)}B`;
+
+  // Table
+  const shown  = rows.filter((_,i) => i % stride === 0 || i === rows.length-1);
+  const BADGE  = { FCA:'badge-fca', BoE_stepup:'badge-stepup', BoE_steady:'badge-steady', Plateau:'badge-plateau' };
+  const BLABEL = { FCA:'FCA', BoE_stepup:'BoE Step-Up', BoE_steady:'BoE Steady', Plateau:'Plateau' };
+
+  document.getElementById('table-body').innerHTML = shown.map(r => `
+    <tr>
+      <td style="text-align:left;color:${MUTED}">${r.y}</td>
+      <td style="text-align:left"><span class="badge ${BADGE[r.phase]||''}">${BLABEL[r.phase]||r.phase}</span></td>
+      <td>${bn(r.size)}</td>
+      <td style="color:${A3};font-weight:600">${bn(r.total)}</td>
+      <td style="color:${A4}">${r.dep  > 0 ? bn(r.dep)  : '—'}</td>
+      <td style="color:${MUTED}">${r.cash > 0 ? bn(r.cash) : '—'}</td>
+      <td style="color:${MUTED}">${r.size > 0 ? pct((r.total / r.size)*100) : '—'}</td>
+    </tr>`).join('');
+}
+
+// ── slider factory ────────────────────────────────────────────────────────
+function makeSlider(containerId, defs) {
+  const el = document.getElementById(containerId);
+  defs.forEach(({ key, label, min, max, step, fmt, note }) => {
+    const id = `sl-${key}`, valId = `sv-${key}`;
+    const div = document.createElement('div');
+    div.className = 'slider-row';
+    div.innerHTML = `
+      <div class="slider-header">
+        <span>${label}</span>
+        <span id="${valId}">${fmt ? fmt(P[key]) : P[key]}</span>
+      </div>
+      <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${P[key]}" />
+      ${note ? `<div class="slider-note">${note}</div>` : ''}`;
+    el.appendChild(div);
+    document.getElementById(id).addEventListener('input', e => {
+      P[key] = Number(e.target.value);
+      document.getElementById(valId).textContent = fmt ? fmt(P[key]) : P[key];
+      update();
+    });
+  });
+}
+
+// ── controls ──────────────────────────────────────────────────────────────
+makeSlider('ctrl-growth', [
+  { key:'startBn',           label:'Starting size',      min:1,   max:20,   step:1,  fmt:v=>`£${v}B` },
+  { key:'systemicThreshold', label:'Systemic threshold', min:10,  max:200,  step:10, fmt:v=>`£${v}B`, note:'BoE regime kicks in above this' },
+  { key:'plateauBn',         label:'Plateau size',       min:100, max:1000, step:50, fmt:v=>`£${v}B` },
+  { key:'fcaGrowthCagr',     label:'FCA phase CAGR',     min:5,   max:80,   step:5,  fmt:v=>`${v}%` },
+  { key:'boeGrowthCagr',     label:'BoE phase CAGR',     min:5,   max:50,   step:5,  fmt:v=>`${v}%` },
+]);
+
+makeSlider('ctrl-fca', [
+  { key:'fcaTbillPct', label:'T-bills %', min:5, max:95, step:5, fmt:v=>`${v}%`,
+    note:'Max 95% · Cash = 100%−T-bills (min 5%)' },
+]);
+
+makeSlider('ctrl-boe', [
+  { key:'stepupTbillPct', label:'Step-up T-bills %', min:60, max:95, step:5,  fmt:v=>`${v}%`, note:'Max 95% during step-up period' },
+  { key:'stepupYears',    label:'Step-up duration',  min:1,  max:5,  step:1,  fmt:v=>`${v} yr` },
+  { key:'boeTbillPct',    label:'Steady T-bills %',  min:30, max:60, step:5,  fmt:v=>`${v}%`, note:'Max 60% at steady state' },
+  { key:'boeDepositPct',  label:'BoE deposit %',     min:40, max:60, step:5,  fmt:v=>`${v}%`, note:'Min 40% unremunerated' },
+]);
+
+// ── init ──────────────────────────────────────────────────────────────────
+initCharts();
+update();
+
+// ── theme toggle ──────────────────────────────────────────────────────────
+function getCSSVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function refreshChartTheme() {
+  const bg     = getCSSVar('--bg');
+  const border = getCSSVar('--border');
+  const muted  = getCSSVar('--muted');
+
+  [chart1, chart1M, chart3M, chart6M, chartBacking].forEach(ch => {
+    if (!ch) return;
+    ch.options.plugins.legend.labels.color = muted;
+    ch.options.plugins.tooltip.backgroundColor = getCSSVar('--surf');
+    ch.options.plugins.tooltip.titleColor      = getCSSVar('--text');
+    ch.options.plugins.tooltip.bodyColor       = muted;
+    ch.options.plugins.tooltip.borderColor     = border;
+    if (ch.options.scales.x) {
+      ch.options.scales.x.ticks.color = muted;
+      ch.options.scales.x.grid.display = false;
+      ch.options.scales.x.border.color = border;
+    }
+    if (ch.options.scales.y) {
+      ch.options.scales.y.ticks.color = muted;
+      ch.options.scales.y.grid.display = false;
+      ch.options.scales.y.border.color = border;
+    }
+    ch.update('none');
+  });
+}
+
+function toggleTheme() {
+  const isDark = document.documentElement.classList.toggle('dark');
+  document.getElementById('toggle-label').textContent = isDark ? '☀ Light' : '🌙 Dark';
+  setTimeout(refreshChartTheme, 20);
+}
+</script>
 </body>
 </html>
